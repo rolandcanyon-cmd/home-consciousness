@@ -294,3 +294,15 @@ the only other distinct entry was the accepted SecretStore divergence, and `/` w
 
 - Drop it when reducing `degradationSummary` to distinct entries, alongside the SecretStore entries.
 - Only a real service degradation (a named subsystem failing, a repeated error) is a finding.
+
+## 14. `df -h` shows `/Library/Developer/CoreSimulator/...` volumes at 98% — sealed read-only simulator images (verified 2026-11-21)
+
+The `df -h` lines for `/Library/Developer/CoreSimulator/Volumes/iOS_*` and `.../Cryptex/Images/bundle/SimRuntimeBundle-*` read 98% used with well under 1Gi free. These are iOS simulator runtime images mounted by Xcode. `mount` shows them as `sealed` or `read-only`, so they are full by construction and cannot be cleaned up or grown. They are not a disk finding. Judge disk health from `/` and `/System/Volumes/Data` only. On 2026-11-21 `/` was 16% used with 71Gi free and the Data volume had 71Gi free.
+
+## 15. `GET /health` → `degradationSummary` "Recovery keypress sent ... Auto-resent Enter after detecting stuck input" is a self-recovered notice (verified 2026-11-22)
+
+After the SecretStore divergence is dropped, `degradationSummary` can carry one distinct entry reading "Recovery keypress sent; outcome reported by the verification pass that follows. Using Auto-resent Enter after detecting stuck input in the meantime — everything else is working fine."
+
+- It describes an automatic nudge the stuck-input watchdog already sent to a session. It is not a failing service and needs no action from Adrian.
+- The matching records in `.instar/stuck-input-events.jsonl` are `ghost-text-skip` outcomes (skipped, not failed). The latest one on 2026-11-21 was 19:23Z, about 20 hours before the 2026-11-22 check.
+- Drop it when reducing `degradationSummary` to distinct entries, as with §13. Re-open only if the watchdog is seen failing to unstick a live session, e.g. a recovery attempt with `outcome: failed` or a session still frozen after a nudge.
