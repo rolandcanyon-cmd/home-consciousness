@@ -306,3 +306,7 @@ After the SecretStore divergence is dropped, `degradationSummary` can carry one 
 - It describes an automatic nudge the stuck-input watchdog already sent to a session. It is not a failing service and needs no action from Adrian.
 - The matching records in `.instar/stuck-input-events.jsonl` are `ghost-text-skip` outcomes (skipped, not failed). The latest one on 2026-11-21 was 19:23Z, about 20 hours before the 2026-11-22 check.
 - Drop it when reducing `degradationSummary` to distinct entries, as with §13. Re-open only if the watchdog is seen failing to unstick a live session, e.g. a recovery attempt with `outcome: failed` or a session still frozen after a nudge.
+
+## 16. `df -h` shows a small `/Volumes/<App> Local Preview` volume near full — a read-only app disk image (verified 2026-11-25)
+
+`/Volumes/ruPro 0.2.0 Local Preview` read 79% used with ~174Mi free. `mount` shows it as `read-only, nodev, nosuid` (a mounted app installer/preview image, not a writable data volume). It is full by construction and cannot be cleaned up by the agent. Judge disk health from `/` and `/System/Volumes/Data` only. On 2026-11-25 `/` had 50Gi free and the Data volume had 50Gi available.
