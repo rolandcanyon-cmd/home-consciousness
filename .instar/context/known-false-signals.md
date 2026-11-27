@@ -310,3 +310,11 @@ After the SecretStore divergence is dropped, `degradationSummary` can carry one 
 ## 16. `df -h` shows a small `/Volumes/<App> Local Preview` volume near full — a read-only app disk image (verified 2026-11-25)
 
 `/Volumes/ruPro 0.2.0 Local Preview` read 79% used with ~174Mi free. `mount` shows it as `read-only, nodev, nosuid` (a mounted app installer/preview image, not a writable data volume). It is full by construction and cannot be cleaned up by the agent. Judge disk health from `/` and `/System/Volumes/Data` only. On 2026-11-25 `/` had 50Gi free and the Data volume had 50Gi available.
+
+## 17. `GET /health` → `degradationSummary` "Message still unsubmitted — NOT recovered by the in-process verifier" can be dim ghost text (verified 2026-11-27)
+
+A distinct `degradationSummary` entry reading "Message still unsubmitted — NOT recovered by the in-process verifier. Using Persistent StuckInputSentinel continues recovery..." can fire while the session's input box is actually empty. Claude Code draws its grey autocomplete suggestion in the prompt box, and the stuck-input watchdog correctly logs it as `ghost-text-skip` (outcome `skipped`, not `failed`).
+
+- Tell real text from ghost text with `tmux capture-pane -p -e -t <session>`. Ghost text is wrapped in SGR dim (`ESC[2m`). Real typed text is not dimmed.
+- On 2026-11-27 the iMessage session `Roland-im-b93de418` showed "turn off secret scan on the fork" with `ESC[2m`, so it was a suggestion and not an unsent message. The session had already answered that request.
+- Re-open only if the input text is NOT dimmed, the matching `.instar/stuck-input-events.jsonl` rows show `outcome: failed`, or the session stays frozen after a nudge.
