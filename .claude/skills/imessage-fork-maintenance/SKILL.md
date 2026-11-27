@@ -3,6 +3,7 @@ name: imessage-fork-maintenance
 description: Daily rebase of iMessage fork against upstream Instar. Rebuild, deploy, verify, rollback on failure.
 metadata:
   user_invocable: "true"
+x-instar-stamp: 721102ab22267bb0463e4c7cfe0ab4e69b316bf6e36bfceae5c445aa6f04aab9
 ---
 
 # iMessage Fork Maintenance
@@ -194,6 +195,30 @@ print(n)
 ")
 echo "priority repairs applied: $REPAIRED"
 
+# Keep operator-disabled jobs OFF (Adrian, 2026-11-14: "do we need these?" → "Yes", turn off).
+# `enabled` is documented as preserved across regeneration, but a renamed/newly-shipped file
+# would come back enabled — so re-assert it and count any flip as a repair (forces the reload).
+DISABLED_FIX=$(python3 -c "
+import json, os
+base = os.path.expanduser('~') + '/.instar/agents/Roland/.instar'
+n = 0
+for slug in ['feedback-factory-action-list','feedback-factory-execute','feedback-factory-triage',
+             'script-job-supervisor','work-board-graduation']:
+    f = base + '/jobs/schedule/' + slug + '.json'
+    if not os.path.exists(f): continue
+    j = json.load(open(f))
+    if j.get('enabled'):
+        j['enabled'] = False; json.dump(j, open(f, 'w'), indent=2); n += 1
+p = base + '/jobs.json'; raw = json.load(open(p)); lst = raw if isinstance(raw, list) else raw['jobs']
+for j in lst:
+    if j.get('slug') in ('attribution-review',) and j.get('enabled'):
+        j['enabled'] = False; n += 1
+if n: json.dump(raw, open(p, 'w'), indent=2)
+print(n)
+")
+echo "operator-disabled jobs re-disabled: $DISABLED_FIX"
+REPAIRED=$((REPAIRED + DISABLED_FIX))
+
 # Re-assert built-in job BODY overrides — same regeneration class as the priorities above.
 # .instar/jobs/instar/*.md is regenerated from the shipped template on EVERY update, so any
 # edit there is silently reverted by this very deploy. Confirmed 2026-08-02: health-check's
@@ -326,6 +351,48 @@ git push fork main --force-with-lease --no-verify
 ```
 
 ### 10. Monitor fork CI after push
+
+**10a. FIRST report the PREVIOUS push's final CI result (added 2026-11-21).** The fork's CI takes ~50-60 min, so the
+15-min wait below almost always times out and a red run was never reported: Nov 14-21 failed EVERY day while every
+sync message said "still running". Adrian found it from GitHub emails. So check the most recent COMPLETED `CI` run
+from before this push, and if it failed, name the failing tests (annotations API; `--log-failed` is mostly noise):
+
+```bash
+FORK_REPO="rolandcanyon-cmd/instar"
+PREV=$(gh run list --repo "$FORK_REPO" --workflow CI --status completed -L 1 --json databaseId,conclusion,headSha -q '.[0] | "\(.databaseId) \(.conclusion) \(.headSha[0:9])"')
+echo "previous CI: $PREV"
+PREV_ID=${PREV%% *}
+if ! echo "$PREV" | grep -q " success "; then
+  for j in $(gh api repos/$FORK_REPO/actions/runs/$PREV_ID/jobs --paginate -q '.jobs[] | select(.conclusion=="failure") | .id'); do
+    gh api repos/$FORK_REPO/check-runs/$j/annotations -q '.[] | select(.annotation_level=="failure" and (.path|startswith("tests/"))) | "\(.path): \(.title|split(" > ")|.[-1])"'
+  done | sort -u
+fi
+```
+`Standards Enforcement Coverage` failing (and the `.github:13`/exit-128 annotations) is the KNOWN fork-unfixable signal
+(see memory known_instar_fork_standards_coverage_unfixable) — say so in one line, don't re-diagnose. Any `tests/...`
+failure is real news: reproduce locally, fix if it's ours, and include "yesterday's CI: failed — <tests>" in the report.
+A test that fails here but passes locally twice is a flake: report it as one.
+
+**Secret Scan workflow (added upstream 2026-11-22, Adrian: "Leave for now").** It fails after EVERY daily sync because
+the rebase force-pushes main and `github.event.before` is no longer an ancestor ("Invalid symmetric difference" in
+lint-gitleaks-allowlist-exact.mjs). Its "found something that looks like a live secret" text is MISLEADING — it prints
+after any failure (fb-a922006d-a94).
+
+**The green "Scan the commits this change adds" step is VACUOUS on a force-push** (found 2026-11-27): gitleaks logs
+`fatal: Invalid revision range` and then `no leaks found` having scanned nothing. Do NOT treat it as evidence. The real
+check is a LOCAL gitleaks scan of our fork commits with upstream's rules — run it every sync, always:
+
+```bash
+cd ~/instar-dev
+~/homebrew/bin/gitleaks git --no-banner --redact --exit-code 1 --config .gitleaks.toml \
+  --log-opts="$(git merge-base HEAD origin/main)..HEAD" . 2>&1 | tail -3
+# exit 0 + "no leaks found" + "N commits scanned" (N ≈ our fork commit count) → report
+#   "Secret Scan: expected force-push failure; local scan of our N commits clean"
+# exit 1 → a REAL finding: stop and tell Adrian. "0 commits scanned" → the scan is broken, say so.
+SS=$(gh run list --repo "$FORK_REPO" --workflow "Secret Scan" -L 1 --json databaseId -q '.[0].databaseId')
+gh run view "$SS" --repo "$FORK_REPO" --json jobs -q '.jobs[].steps[] | select(.conclusion=="failure") | .name'
+```
+
 After pushing, wait for GitHub Actions to complete on the fork (checks whichever workflows actually run — as of 2026-07-13 that's `CI`, `Docs Coverage Weekly Audit`, and `worktree-trailer-sig-check`; the rest are disabled, see "Our customizations" below):
 
 ```bash
