@@ -1,0 +1,16 @@
+# Per-house config and state never belongs in this repo.
+# It lives on the house machine and is backed up privately (e.g. iCloud Drive).
+.instar/
+.claude/settings.json
+.claude/settings.local.json
+.env
+*.env
+config.json*
+*.db
+*.sqlite
+logs/
+node_modules/
+__pycache__/
+.playwright-mcp/
+*.key
+*-token.json
