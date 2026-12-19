@@ -69,7 +69,7 @@ Skills and scripts that Instar itself installs (build, feedback, reflect and so 
 ### iMessage and agent health
 | Script | What it does |
 |---|---|
-| `imessage-db-mirror.sh` | Publish a consistent copy of the Messages database every few seconds for the adapter to poll. The lasting fix for an agent that stops hearing messages because its chat.db hardlink went stale. |
+| `imessage-db-mirror.sh` | Publish a consistent copy of the Messages database every few seconds for the adapter to poll. The lasting fix for an agent that stops hearing messages because its chat.db hardlink went stale. It only takes effect once the house's iMessage adapter `dbPath` points at `.instar/imessage/chat-mirror.db` instead of the old hardlink. |
 | `imessage-relink-chatdb.sh` | Re-make the chat.db hardlink (the lighter-weight alternative to the mirror). |
 | `restart-attachments-watcher.sh` | Restart the iMessage attachments watcher to refresh its file-system event stream. |
 | `imessage-send-photo.sh` | Send an image by iMessage. |

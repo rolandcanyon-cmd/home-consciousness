@@ -71,6 +71,8 @@ private hardlink points at a dead inode and iMessage **silently stops seeing any
 A plain server restart does NOT recreate the WAL, so it does not break the links. Only a machine
 reboot / Messages restart does.
 
+> **Installing the mirror is not enough on its own:** set the iMessage adapter's `dbPath` in config.json to `.instar/imessage/chat-mirror.db` and restart the server, or the adapter keeps reading the old hardlink.
+>
 > **⚠️ Check `dbPath` in config.json before using the checks below.** If the adapter is set up with the
 > mirror (recommended), it polls **`.instar/imessage/chat-mirror.db`**, published every 5s by
 > `.claude/scripts/imessage-db-mirror.sh --loop` (LaunchAgent `ai.instar.iMessageDbMirror`), which
