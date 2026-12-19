@@ -286,7 +286,7 @@ def _apply_photo_attachments(
     result: CommitResult,
 ) -> None:
     """For every diff that references photos, attach them (server links has_photo).
-    Works for create_device, create_keypad, attach_photo diffs."""
+    Works for create_device, create_keypad, create_door, attach_photo diffs."""
     photos = session.data.get("photos") or {}
     if not photos:
         return
@@ -329,7 +329,7 @@ def _apply_photo_attachments(
     for d in session.diffs:
         action = d["action"]
         entity_id = None
-        if action in ("create_device", "create_keypad"):
+        if action in ("create_device", "create_keypad", "create_door"):
             entity_id = created.get(str(d.get("idx")))
         elif action == "attach_photo":
             entity_id = _resolve_entity_ref(d.get("entity_id"), created)
@@ -343,6 +343,13 @@ def _apply_photo_attachments(
         photo_ids = [p for p in (photo_ids or []) if p]
         if photo_ids:
             attach_photos_for_entity(entity_id, photo_ids)
+
+    # Photos taken during the walk but never referenced by a diff would
+    # otherwise be silently dropped; attach them to the room itself.
+    room_id = session.data.get("room_entity_id")
+    orphans = [pid for pid in photos if pid not in result.photo_blobs]
+    if room_id and orphans:
+        attach_photos_for_entity(room_id, orphans)
 
 
 def commit_session(session_id: str) -> Dict[str, Any]:
