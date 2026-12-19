@@ -31,6 +31,7 @@ That file is per-house and never committed (`.claude/local/` is git-ignored). Co
 ## Rules for every section
 
 - **Never substitute one sensor for another.** If the pool probe is offline, the pool line says so. It never shows the outdoor temperature. A reading with no trustworthy source is omitted or marked unavailable, never guessed.
+- **Pool controllers' pipe probes only count while the pump is running.** Shelly, Hayward and similar controllers measure water in the pipe near the pump. With the pump off, that is still water drifting to plant-room temperature, not the pool. Use such a reading only when the local file's pump check says it has been circulating, and label it ("pipe probe, pump running"). A floating sensor in the pool is the better source whenever one exists. Never run the pump just to get a reading.
 - **Two sensors in different places are not a disagreement.** Label each by location and report both.
 - **Batteries:** mention only ones that are actually low. Never write "all batteries OK".
 - **Units and time zone:** use the ones in the local file.

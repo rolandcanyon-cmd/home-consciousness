@@ -26,6 +26,7 @@ units: F                         # F or C
 Describe exactly how this house reads its pool, and when the reading can be trusted. For example:
 - Read: `node .claude/scripts/ambient-weather.mjs --json` → `poolTempF`; skip when `poolSensorOffline` is true.
 - Line: `🏊 Pool: <t>°`. If offline: `🏊 Pool sensor offline`. Never use another sensor's reading.
+- If the pool controller (Shelly, Hayward…) has a pipe probe, it can be the fallback, but only while the pump is running. Give the exact pump-status check, how long it must have run, and the probe read.
 
 ### (any other one-house device)
 Its read command, the line to print, when to flag it, and what to say when it's unavailable.
