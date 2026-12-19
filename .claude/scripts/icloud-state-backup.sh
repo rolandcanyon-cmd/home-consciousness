@@ -35,7 +35,9 @@ if tar czf "$TMP" \
     --exclude="$AGENT/.instar/server-data" \
     --exclude="$AGENT/.instar/ledger" \
     --exclude="$AGENT/.instar/audit" \
-    --exclude="$AGENT/.instar/shadow-install" \
+    --exclude="$AGENT/.instar/shadow-install*" \
+    --exclude="$AGENT/.instar/.backup-worktree" \
+    --exclude="$AGENT/.worktrees" \
     --exclude="$AGENT/.instar/sessions" \
     --exclude="$AGENT/.instar/backups" \
     --exclude="$AGENT/.instar/bin" \

@@ -42,7 +42,7 @@ import time
 from dataclasses import dataclass, field, asdict
 from typing import Any, Dict, List, Optional
 
-VANTAGE_HOST = os.environ.get("VANTAGE_HOST", "192.168.1.50")
+VANTAGE_HOST = os.environ.get("VANTAGE_HOST", "")  # InFusion controller address; required
 INVENTORY_CACHE = os.environ.get(
     "VANTAGE_INVENTORY_CACHE",
     "/tmp/.vantage-inventory.json",
@@ -61,6 +61,8 @@ class VantageObject:
 
 class VantageProbe:
     def __init__(self, host: str = VANTAGE_HOST):
+        if not host:
+            raise SystemExit("vantage_probe: set VANTAGE_HOST to the InFusion controller's address")
         self.host = host
         self.inventory: Dict[str, List[VantageObject]] = {}
         self._by_vid: Dict[int, VantageObject] = {}

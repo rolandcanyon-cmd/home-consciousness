@@ -43,6 +43,7 @@ import os
 import ssl
 import sys
 import time
+import urllib.parse
 import urllib.request
 import urllib.error
 from dataclasses import dataclass, field, asdict
@@ -53,11 +54,31 @@ PROJECT_DIR = os.environ.get(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
 )
 DEFAULT_KEY_PATH = os.path.join(PROJECT_DIR, ".instar", "context", "ui.key")
-DEFAULT_HOST = os.environ.get("UNIFI_HOST", "192.168.1.1")
+DEFAULT_CLOUD_KEY_PATH = os.path.join(PROJECT_DIR, ".instar", "context", "ui-cloud.key")
+DEFAULT_HOST = os.environ.get("UNIFI_HOST", "")  # e.g. 192.168.1.1; required for local mode
 INVENTORY_CACHE = os.environ.get(
     "UNIFI_INVENTORY_CACHE", "/tmp/.unifi-inventory.json"
 )
 INVENTORY_TTL_SEC = 600  # 10 min
+
+
+def _verified_context() -> ssl.SSLContext:
+    """A TLS context that trusts real certs.
+
+    This machine's Python ships without a CA bundle, so create_default_context()
+    trusts nothing and every api.ui.com call fails with
+    CERTIFICATE_VERIFY_FAILED. Fall back to certifi's bundle when that is the
+    case; if certifi is absent too, return the default and let the original
+    error stand rather than quietly dropping verification (2026-09-25).
+    """
+    ctx = ssl.create_default_context()
+    if not ctx.get_ca_certs():
+        try:
+            import certifi
+            ctx.load_verify_locations(certifi.where())
+        except Exception:
+            pass
+    return ctx
 
 
 class UniFiError(Exception):
@@ -88,46 +109,116 @@ class UniFiClient:
 
 
 class UniFi:
-    """Thin HTTP client for the local Network Integration API."""
+    """Thin HTTP client for the UniFi Network Integration API.
+
+    Two access modes, tried in this order:
+    1. Local direct — `key_path` (a local "Network Integration" key generated
+       on the controller itself) talking straight to `host` over the LAN.
+    2. Cloud connector — `cloud_key_path` (a unifi.ui.com "Site Manager" key)
+       proxied through `https://api.ui.com/v1/connector/consoles/{hostId}/...`,
+       which forwards to the same local Integration API endpoints server-side.
+       Works from anywhere with internet, no LAN key needed. See
+       https://developer.ui.com/site-manager/v1.0.0 — ConnectorGet/Post/etc.
+    """
+
+    CLOUD_BASE = "https://api.ui.com/v1"
 
     def __init__(
         self,
         host: str = DEFAULT_HOST,
         api_key: Optional[str] = None,
         key_path: str = DEFAULT_KEY_PATH,
+        cloud_key_path: str = DEFAULT_CLOUD_KEY_PATH,
+        host_id: Optional[str] = None,
         timeout: float = 10.0,
     ):
         self.host = host.rstrip("/")
         self.timeout = timeout
-        if api_key is None:
-            try:
-                with open(key_path, "r") as f:
-                    api_key = f.read().strip()
-            except FileNotFoundError:
-                raise UniFiError(
-                    f"No API key at {key_path}. Generate one in UniFi OS "
-                    "(Settings → Control Plane → Integrations) and save it there."
-                )
-        self.api_key = api_key
         self._site_id: Optional[str] = None
         self.inventory: Dict[str, Any] = {}
+        self.mode: str  # "local" or "cloud"
+
+        if api_key is not None:
+            self.api_key = api_key
+            self.mode = "local"
+            self._require_host()
+            return
+
+        try:
+            with open(key_path, "r") as f:
+                self.api_key = f.read().strip()
+            self.mode = "local"
+            self._require_host()
+            return
+        except FileNotFoundError:
+            pass
+
+        try:
+            with open(cloud_key_path, "r") as f:
+                self.api_key = f.read().strip()
+        except FileNotFoundError:
+            raise UniFiError(
+                f"No API key at {key_path} (local Network Integration key) or "
+                f"{cloud_key_path} (cloud Site Manager key from unifi.ui.com). "
+                "Generate either one and save it there."
+            )
+        self.mode = "cloud"
+        self._host_id = host_id  # resolved lazily in _ensure_host_id()
+
+    def _require_host(self) -> None:
+        if not self.host:
+            raise UniFiError(
+                "Local mode needs the controller address: set UNIFI_HOST "
+                "(e.g. 192.168.1.1), or use a cloud key instead."
+            )
+
+    # ── Cloud connector host resolution ─────────────────────────────────────
+
+    def _ensure_host_id(self) -> str:
+        if getattr(self, "_host_id", None):
+            return self._host_id
+        req = urllib.request.Request(
+            f"{self.CLOUD_BASE}/hosts",
+            headers={"X-API-KEY": self.api_key, "Accept": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout, context=_verified_context()) as resp:
+                data = json.load(resp)
+        except urllib.error.HTTPError as e:
+            raise UniFiError(f"GET /hosts → {e.code} {e.reason}") from e
+        except urllib.error.URLError as e:
+            raise UniFiError(f"GET /hosts → connection error: {e.reason}") from e
+        hosts = data.get("data") or []
+        if not hosts:
+            raise UniFiError("Cloud key valid but no UniFi hosts/consoles on this account")
+        owned = next((h for h in hosts if h.get("owner")), None)
+        self._host_id = (owned or hosts[0])["id"]
+        return self._host_id
 
     # ── HTTP ──────────────────────────────────────────────────────────────────
 
     def _get(self, path: str, query: Optional[Dict[str, Any]] = None) -> Any:
-        url = f"https://{self.host}{path}"
+        if self.mode == "cloud":
+            host_id = self._ensure_host_id()
+            url = f"{self.CLOUD_BASE}/connector/consoles/{host_id}{path}"
+        else:
+            url = f"https://{self.host}{path}"
         if query:
-            import urllib.parse
             url += "?" + urllib.parse.urlencode({k: v for k, v in query.items() if v is not None})
 
         req = urllib.request.Request(
             url,
             headers={"X-API-KEY": self.api_key, "Accept": "application/json"},
         )
-        # UniFi uses self-signed certs by default; accept them
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
+
+        if self.mode == "cloud":
+            # api.ui.com has a real cert; verify it normally.
+            ctx = _verified_context()
+        else:
+            # The local controller uses a self-signed cert by default.
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
 
         try:
             with urllib.request.urlopen(req, timeout=self.timeout, context=ctx) as resp:
