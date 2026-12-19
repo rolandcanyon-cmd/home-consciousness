@@ -14,3 +14,6 @@ __pycache__/
 .playwright-mcp/
 *.key
 *-token.json
+
+# Per-house settings for shared skills (e.g. morning-weather)
+.claude/local/
